@@ -1,0 +1,1445 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Rising Sol部落工具</title>
+<script>
+/* 昼夜主题：先于渲染应用，避免闪白 */
+(function () {
+  var KEY = 'coc_theme';
+  function sys() {
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  function apply(t) { document.documentElement.setAttribute('data-theme', t); }
+  var saved = null;
+  try { saved = localStorage.getItem(KEY); } catch (e) {}
+  var current = (saved === 'dark' || saved === 'light') ? saved : sys();
+  apply(current);
+
+  window.__setTheme = function (t, persist) {
+    current = t;
+    apply(t);
+    if (persist) { try { localStorage.setItem(KEY, t); } catch (e) {} }
+    var box = document.getElementById('themeSwitch');
+    if (box) {
+      Array.prototype.forEach.call(box.querySelectorAll('[data-theme]'), function (b) {
+        b.classList.toggle('on', b.getAttribute('data-theme') === t);
+      });
+    }
+  };
+
+  document.addEventListener('DOMContentLoaded', function () {
+    window.__setTheme(current, false);
+    var box = document.getElementById('themeSwitch');
+    if (box) {
+      box.addEventListener('click', function (e) {
+        var b = e.target.closest ? e.target.closest('[data-theme]') : null;
+        if (!b) return;
+        window.__setTheme(b.getAttribute('data-theme'), true);
+      });
+    }
+    /* 未手动选择过时，跟随系统切换 */
+    if (!saved && window.matchMedia) {
+      var mq = window.matchMedia('(prefers-color-scheme: dark)');
+      var h = function () { window.__setTheme(mq.matches ? 'dark' : 'light', false); };
+      if (mq.addEventListener) mq.addEventListener('change', h);
+      else if (mq.addListener) mq.addListener(h);
+    }
+  });
+})();
+</script>
+<style>
+/* ================= 白天 ================= */
+:root{
+  color-scheme:light;
+  --bg:#fbfbfc; --panel:#ffffff; --panel2:#f4f5f8; --hover:#f7f8fa;
+  --ink:#1b1e25; --ink2:#666d7a; --ink3:#6b7382;
+  --line:#e6e8ed; --line2:#f1f2f5;
+  --acc:#3f66e8; --accbg:#eef2fe;
+  --good:#2c9a74; --bad:#d9534f; --warn:#b8802a; --star:#c99518;
+  --on-bg:#1b1e25; --on-fg:#ffffff;
+  --d3:#1b1e25; --d2:#7b8394; --d1:#bcc2cd; --d0:#e0625e;
+  --t-regular:#e08aa8; --t-ranked:#5b8def; --t-war:#d99a3c; --t-league:#3fb18c;
+  --overlay:rgba(27,30,37,.32);
+  --mono:"SF Mono","Cascadia Mono",Consolas,"Roboto Mono","Courier New",monospace;
+}
+/* ================= 夜间 ================= */
+html[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#171a22; --panel:#1e222c; --panel2:#262b38; --hover:#232835;
+  --ink:#e7e9f0; --ink2:#a2a9ba; --ink3:#8b93a8;
+  --line:#2e3442; --line2:#252a36;
+  --acc:#7d9cff; --accbg:rgba(125,156,255,.14);
+  --good:#57c7a1; --bad:#ee7d79; --warn:#e2b45f; --star:#e2b45f;
+  --on-bg:#e7e9f0; --on-fg:#171a22;
+  --d3:#e7e9f0; --d2:#8c94a6; --d1:#596072; --d0:#ee7d79;
+  --t-regular:#e891ad; --t-ranked:#7ea6f5; --t-war:#e0a852; --t-league:#5cc4a2;
+  --overlay:rgba(8,10,16,.62);
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);
+  font-family:"Inter","Helvetica Neue","PingFang SC","Microsoft YaHei",Arial,sans-serif;
+  -webkit-font-smoothing:antialiased}
+body,.panel,.tab,.seg,.rec,.btn,.stat,.mini,input,select,.modal,.dist-bar{
+  transition:background-color .18s ease,color .18s ease,border-color .18s ease}
+
+.app{max-width:1200px;margin:0 auto;padding:26px 24px 64px;display:grid;gap:16px;
+  grid-template-columns:1.25fr 1fr;
+  grid-template-areas:"top top" "cats cats" "ranges ranges" "stats list" "form list";
+  align-items:start}
+.top{grid-area:top}.cats{grid-area:cats}.ranges{grid-area:ranges}
+.stats-wrap{grid-area:stats}.form-wrap{grid-area:form}.list-wrap{grid-area:list}
+
+/* 记录列表隐藏时：数据分析区占满整宽，成为页面主体 */
+.app.list-hidden{grid-template-columns:1fr;grid-template-areas:"top" "cats" "ranges" "stats" "form"}
+.app.list-hidden .list-wrap{display:none}
+.app.list-hidden .stat{flex:1 1 14%}
+/* 列表收起时表单不被拉得过宽 */
+.app.list-hidden .form{grid-template-columns:minmax(240px,340px) minmax(110px,160px) minmax(130px,200px) auto;
+  justify-content:start}
+.list-head-right{display:flex;align-items:center;gap:10px}
+
+/* 顶部 */
+.top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;
+  border-bottom:1px solid var(--ink);padding-bottom:14px}
+h1{font-size:20px;font-weight:600;letter-spacing:.02em;margin:0}
+.sub{margin:4px 0 0;color:var(--ink3);font-size:12px;letter-spacing:.08em}
+.top-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tools{display:flex;gap:6px;flex-wrap:wrap}
+
+/* 昼夜切换 */
+.theme-switch{display:inline-flex;border:1px solid var(--line);border-radius:3px;overflow:hidden;background:var(--panel)}
+.theme-switch .seg{border:0;border-right:1px solid var(--line);border-radius:0;padding:7px 12px;background:transparent;
+  color:var(--ink3);font-size:12px;cursor:pointer;font-family:inherit}
+.theme-switch .seg:last-child{border-right:0}
+.theme-switch .seg:hover{color:var(--ink)}
+.theme-switch .seg.on{background:var(--on-bg);color:var(--on-fg);font-weight:500}
+
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:3px;padding:7px 13px;font-size:12px;
+  cursor:pointer;font-family:inherit;color:var(--ink2)}
+.btn:hover{border-color:var(--ink3);color:var(--ink)}
+.btn.ghost.danger{color:var(--bad)}
+.btn.primary{background:var(--on-bg);color:var(--on-fg);border-color:var(--on-bg);font-weight:500;padding:9px 18px}
+.btn.primary:hover{background:var(--on-bg);color:var(--on-fg);opacity:.88}
+
+/* 分类：等分标签条 */
+.cats{display:flex;border:1px solid var(--line);border-radius:3px;overflow:hidden;background:var(--panel)}
+.tab{flex:1;border:0;border-right:1px solid var(--line);background:var(--panel);padding:12px 14px;display:flex;
+  justify-content:space-between;align-items:baseline;gap:8px;cursor:pointer;font-size:13px;color:var(--ink2);
+  font-family:inherit}
+.tab:last-child{border-right:0}
+.tab-num{font-size:11px;color:var(--ink3);font-family:var(--mono);font-variant-numeric:tabular-nums}
+.tab:hover:not(.on){background:var(--panel2)}
+.tab.on{background:var(--on-bg);color:var(--on-fg)}
+.tab.on .tab-num{color:var(--on-fg);opacity:.62}
+
+/* 区间 */
+.ranges{display:flex;gap:6px;flex-wrap:wrap}
+.ranges .seg{border:1px solid var(--line);background:var(--panel);border-radius:3px;padding:6px 13px;font-size:12px;
+  color:var(--ink2);cursor:pointer;font-family:inherit}
+.ranges .seg:hover{border-color:var(--ink3);color:var(--ink)}
+.ranges .seg.on{border-color:var(--acc);color:var(--acc);background:var(--accbg);font-weight:500}
+
+/* 面板 */
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:3px}
+.panel-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;
+  padding:12px 16px;border-bottom:1px solid var(--line)}
+.panel-head h2{font-size:12px;font-weight:600;letter-spacing:.1em;margin:0;color:var(--ink)}
+.hint{font-size:12px;color:var(--ink2);font-family:var(--mono)}
+
+/* 分布条 */
+.dist{padding:16px 16px 0}
+.dist-bar{display:flex;height:8px;background:var(--line2)}
+.dist-bar i{display:block;transition:width .45s ease}
+.dist-bar .d3{background:var(--d3)}.dist-bar .d2{background:var(--d2)}.dist-bar .d1{background:var(--d1)}.dist-bar .d0{background:var(--d0)}
+.dist-legend{display:flex;gap:20px;flex-wrap:wrap;margin-top:11px;font-size:12.5px;color:var(--ink);
+  font-weight:500;line-height:1.5}
+.lg{display:inline-flex;align-items:center;gap:7px}
+.lg i{width:10px;height:10px;display:inline-block;box-shadow:0 0 0 1px var(--ink3)}
+.lg.d3 i{background:var(--d3)}.lg.d2 i{background:var(--d2)}.lg.d1 i{background:var(--d1)}.lg.d0 i{background:var(--d0)}
+.dist-empty,.empty{color:var(--ink2);font-size:12.5px;padding:22px 16px;text-align:center}
+
+/* 指标：表格化网格（弹性布局，末行自动铺满，不留空格） */
+.stats{display:flex;flex-wrap:wrap;gap:1px;background:var(--line);border-top:1px solid var(--line);margin-top:16px}
+.stat{flex:1 1 19%;min-width:0;padding:14px 14px;background:var(--panel);min-height:86px}
+.stat-label{font-size:12px;color:var(--ink3);letter-spacing:.02em;white-space:nowrap}
+.stat-value{font-size:21px;font-weight:600;margin-top:7px;font-family:var(--mono);font-variant-numeric:tabular-nums;
+  letter-spacing:-.02em}
+.stat-sub{font-size:11px;color:var(--ink3);margin-top:3px}
+.tone-good .stat-value{color:var(--good)}
+.tone-bad .stat-value{color:var(--bad)}
+.tone-warn .stat-value{color:var(--warn)}
+
+/* 星号：实心与空心分色 */
+.st-on{color:var(--star)}
+.st-off{color:var(--ink3)}
+
+/* 被联动调整的控件闪一下，提示「它是被自动改的」 */
+@keyframes flash{0%{box-shadow:0 0 0 0 var(--acc)}35%{box-shadow:0 0 0 4px var(--accbg)}100%{box-shadow:0 0 0 0 transparent}}
+.flash{animation:flash .7s ease}
+@media (prefers-reduced-motion: reduce){.flash{animation:none}}
+
+/* 表单 */
+.form{padding:16px;display:grid;grid-template-columns:1.4fr 1fr 1fr auto;gap:12px;align-items:end}
+.field{display:grid;gap:6px}
+.field label{font-size:12px;color:var(--ink3);letter-spacing:.03em}
+input,select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:3px;background:var(--panel);
+  font-size:13px;color:var(--ink);font-family:inherit;outline:none}
+input:focus,select:focus{border-color:var(--acc);box-shadow:0 0 0 3px var(--accbg)}
+.stars{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.star-btn{border:1px solid var(--line);background:var(--panel);border-radius:3px;padding:7px 4px;cursor:pointer;
+  display:grid;gap:2px;font-family:inherit;color:var(--ink2)}
+.star-btn .st{font-size:12px;letter-spacing:1px}
+.star-btn .sn{font-size:10px;font-family:var(--mono)}
+.star-btn:hover{border-color:var(--ink3)}
+.star-btn.on{border-color:var(--on-bg);background:var(--on-bg);color:var(--on-fg)}
+.star-btn.on .st-on{color:#ffd66b}
+.star-btn.on .st-off{color:var(--on-fg);opacity:.45}
+
+/* 记录：表格行 */
+.records{max-height:560px;overflow:auto}
+.rec{display:grid;grid-template-columns:38px 84px 78px 64px 1fr auto;align-items:center;gap:8px;
+  padding:9px 16px;border-bottom:1px solid var(--line2);font-size:13px}
+.rec:last-child{border-bottom:0}
+.rec:hover{background:var(--hover)}
+.rec-idx{color:var(--ink3);font-size:11px;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.rec-type{font-size:12px;color:var(--ink2);display:inline-flex;align-items:center;gap:6px}
+.rec-type::before{content:"";width:6px;height:6px;background:var(--ink3);display:inline-block}
+.t-regular::before{background:var(--t-regular)}.t-ranked::before{background:var(--t-ranked)}
+.t-war::before{background:var(--t-war)}.t-league::before{background:var(--t-league)}
+.rec-stars{letter-spacing:2px;font-size:12px}
+.rec-pct{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:500}
+.rec-time{color:var(--ink3);font-size:11px;font-family:var(--mono)}
+.rec-ops{display:flex;gap:4px}
+.mini{border:1px solid var(--line);background:var(--panel);border-radius:3px;padding:3px 9px;font-size:11px;
+  color:var(--ink2);cursor:pointer;font-family:inherit}
+.mini:hover{border-color:var(--ink3);color:var(--ink)}
+.mini.danger{color:var(--bad)}
+
+/* 弹层 */
+.overlay{position:fixed;inset:0;background:var(--overlay);display:grid;place-items:center;z-index:50;padding:20px}
+.overlay[hidden]{display:none}
+.modal{background:var(--panel);border:1px solid var(--ink);border-radius:3px;padding:20px;width:min(420px,100%);
+  display:grid;gap:14px}
+.modal h3{margin:0;font-size:13px;font-weight:600;letter-spacing:.08em}
+.modal p{margin:0;font-size:13px;color:var(--ink2);line-height:1.7}
+.modal-actions{display:flex;justify-content:flex-end;gap:6px}
+#toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,16px);background:var(--on-bg);color:var(--on-fg);
+  padding:9px 16px;border-radius:3px;font-size:12px;opacity:0;pointer-events:none;transition:.22s;z-index:80;
+  max-width:90vw;text-align:center}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* ================= 小工具浮层 ================= */
+.tool-pop{position:fixed;left:0;top:0;z-index:60;width:372px;max-width:calc(100vw - 24px);
+  max-height:calc(100vh - 24px);overflow:auto;background:var(--panel);border:1px solid var(--line);
+  border-radius:3px;box-shadow:0 18px 44px rgba(18,22,32,.16);padding:14px 16px 16px;display:grid;gap:12px}
+html[data-theme="dark"] .tool-pop{box-shadow:0 18px 44px rgba(0,0,0,.52)}
+.tool-pop[hidden]{display:none}
+.tool-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.tool-head h3{margin:0;font-size:12px;font-weight:600;letter-spacing:.1em}
+.tool-x{border:0;background:transparent;color:var(--ink3);font-size:17px;line-height:1;cursor:pointer;
+  padding:1px 5px;font-family:inherit;border-radius:3px}
+.tool-x:hover{color:var(--ink);background:var(--panel2)}
+
+.tool-tabs{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:3px;overflow:hidden}
+.tool-tabs .seg{border:0;border-right:1px solid var(--line);background:transparent;padding:8px 6px;font-size:12px;
+  color:var(--ink2);cursor:pointer;font-family:inherit}
+.tool-tabs .seg:last-child{border-right:0}
+.tool-tabs .seg:hover{color:var(--ink);background:var(--panel2)}
+.tool-tabs .seg.on{background:var(--on-bg);color:var(--on-fg);font-weight:500}
+
+.tool-note{margin:0;font-size:11.5px;color:var(--ink3);line-height:1.65}
+.tool-note b{font-weight:600;color:var(--ink2);white-space:nowrap}
+.tool-fields{display:grid;gap:10px}
+.tf{display:grid;gap:5px}
+.tf-label{font-size:11.5px;color:var(--ink3);letter-spacing:.03em}
+.tf-hint{font-size:10.5px;color:var(--ink3);opacity:.86;line-height:1.5}
+.tf-row{display:flex;align-items:center;gap:6px}
+.tf-row input{flex:1 1 0;width:100%;min-width:0;padding:7px 6px;font-size:13px;font-family:var(--mono);
+  font-variant-numeric:tabular-nums;text-align:center}
+/* 单值行（等级）不必撑满，短框更像个数字输入 */
+.tf-row.single input{flex:0 0 96px}
+.tf-row input[type=number]::-webkit-inner-spin-button,
+.tf-row input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.tf-row input[type=number]{-moz-appearance:textfield;appearance:textfield}
+.tf-row .unit{flex:none;font-size:11px;color:var(--ink3);white-space:nowrap}
+
+.tool-out{display:grid;gap:10px;padding-top:12px;border-top:1px solid var(--line)}
+.res-main{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.res-label{font-size:11.5px;color:var(--ink3);letter-spacing:.03em}
+.res-value{font-size:20px;font-weight:600;font-family:var(--mono);font-variant-numeric:tabular-nums;
+  letter-spacing:-.02em;color:var(--acc)}
+.res-empty,.res-note{margin:0;font-size:11.5px;color:var(--ink2);line-height:1.65}
+.res-note b{color:var(--good);font-family:var(--mono);font-weight:600}
+.res-bar{display:flex;height:7px;background:var(--line2);overflow:hidden}
+.res-bar i{display:block;transition:width .3s ease}
+.tb-wait{background:var(--d1)}
+.tb-boost{background:var(--acc)}
+.tb-tail{background:var(--d2)}
+.res-legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:11px;color:var(--ink2)}
+.res-legend span{display:inline-flex;align-items:center;gap:6px}
+.res-legend i{width:8px;height:8px;display:inline-block;flex:none}
+
+
+@media(max-width:980px){
+  .app{grid-template-columns:1fr;grid-template-areas:"top" "cats" "ranges" "stats" "form" "list";padding:18px 14px 48px}
+  .cats{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line)}
+  .tab{border-right:0;border-bottom:0}
+  .tab:last-child{grid-column:1/-1}
+  .stats{grid-template-columns:none}
+  .stat{flex:1 1 44%;min-width:0}
+  .app.list-hidden .stat{flex:1 1 44%}
+  .form{grid-template-columns:1fr 1fr}
+  .form .field:first-child,.form .btn{grid-column:1/-1}
+  .rec{grid-template-columns:30px 74px 70px 58px 1fr}
+  .rec-time{display:none}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div>
+      <h1>The Rising Sol部落工具</h1>
+      <p class="sub">by:Shiroi Kasa</p>
+    </div>
+    <div class="top-right">
+      <div class="theme-switch" id="themeSwitch" role="group" aria-label="昼夜切换">
+        <button type="button" class="seg" data-theme="light">☀ 白天</button>
+        <button type="button" class="seg" data-theme="dark">☾ 夜间</button>
+      </div>
+      <div class="tools">
+        <button type="button" class="btn" id="btnTools" aria-expanded="false" aria-controls="toolPop">小工具 ▾</button>
+        <button type="button" class="btn" id="btnList" aria-pressed="false">显示记录</button>
+        <button type="button" class="btn" id="btnImport">导入</button>
+        <button type="button" class="btn" id="btnExport">导出</button>
+        <button type="button" class="btn ghost danger" id="btnClear">清空</button>
+        <input type="file" id="fileInput" accept=".json,application/json" hidden>
+      </div>
+    </div>
+  </header>
+
+  <nav class="cats" id="catNav"></nav>
+  <nav class="ranges" id="rangeNav"></nav>
+
+  <section class="panel stats-wrap">
+    <div class="panel-head"><h2 id="statsTitle">总场次 · 全部</h2><span class="hint" id="statsHint"></span></div>
+    <div class="dist" id="distBar"></div>
+    <div class="stats" id="stats"></div>
+  </section>
+
+  <section class="panel form-wrap">
+    <div class="panel-head"><h2>新增记录</h2><span class="hint">星数 / 摧毁百分比 / 类型</span></div>
+    <form class="form" id="form">
+      <div class="field"><label>星数</label><div class="stars" id="starPick"></div></div>
+      <div class="field"><label for="fPct">摧毁百分比</label>
+        <input id="fPct" type="text" inputmode="numeric" autocomplete="off" maxlength="3" value="100" required></div>
+      <div class="field"><label for="fType">类型</label><select id="fType"></select></div>
+      <button type="submit" class="btn primary">添加</button>
+    </form>
+  </section>
+
+  <section class="panel list-wrap">
+    <div class="panel-head">
+      <h2>最近 100 条</h2>
+      <span class="list-head-right">
+        <span class="hint" id="listHint"></span>
+        <button type="button" class="mini" id="btnListClose">收起</button>
+      </span>
+    </div>
+    <div class="records" id="records"></div>
+  </section>
+</div>
+
+<div class="tool-pop" id="toolPop" role="dialog" aria-label="小工具" hidden>
+  <div class="tool-head">
+    <h3>小工具</h3>
+    <button type="button" class="tool-x" id="toolClose" aria-label="收起小工具">×</button>
+  </div>
+  <div class="tool-tabs" id="toolTabs" role="group" aria-label="选择小工具">
+    <button type="button" class="seg on" data-tool="lab" aria-pressed="true">实验助手计算</button>
+    <button type="button" class="seg" data-tool="app" aria-pressed="false">建筑工人学徒计算</button>
+  </div>
+  <p class="tool-note" id="toolNote">每用 1 小时后冷却 23 小时，冷却结束可再用；辅助期速度为 <b>等级 + 1</b>，冷却期照常推进。</p>
+  <div class="tool-fields">
+    <div class="tf">
+      <span class="tf-label">距下次可用（冷却）</span>
+      <div class="tf-row">
+        <input type="number" id="twH" min="0" max="23" step="1" inputmode="numeric" aria-label="冷却小时">
+        <span class="unit">小时</span>
+        <input type="number" id="twM" min="0" max="59" step="1" inputmode="numeric" aria-label="冷却分钟">
+        <span class="unit">分</span>
+      </div>
+      <span class="tf-hint">填当前这轮还剩多久（0–23 小时）；每次用完后固定冷却 23 小时</span>
+    </div>
+    <div class="tf">
+      <label class="tf-label" for="tLevel">等级</label>
+      <div class="tf-row single">
+        <input type="number" id="tLevel" min="0" max="12" step="1" inputmode="numeric">
+        <span class="unit" id="tLevelHint">/ 12 级</span>
+      </div>
+    </div>
+    <div class="tf">
+      <label class="tf-label" for="trD" id="tRemLabel">剩余研究时间</label>
+      <div class="tf-row">
+        <input type="number" id="trD" min="0" max="365" step="1" inputmode="numeric" aria-label="剩余天数">
+        <span class="unit">天</span>
+        <input type="number" id="trH" min="0" max="23" step="1" inputmode="numeric" aria-label="剩余小时">
+        <span class="unit">小时</span>
+      </div>
+    </div>
+  </div>
+  <div class="tool-out" id="toolOut"></div>
+</div>
+
+<div class="overlay" id="dlg" hidden>
+  <div class="modal">
+    <h3>修改记录</h3>
+    <div class="field"><label>星数</label><div class="stars" id="eStarPick"></div></div>
+    <div class="field"><label for="ePct">摧毁百分比</label>
+      <input id="ePct" type="text" inputmode="numeric" autocomplete="off" maxlength="3"></div>
+    <div class="field"><label for="eType">类型</label><select id="eType"></select></div>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="eCancel">取消</button>
+      <button type="button" class="btn primary" id="eSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="confirm" hidden>
+  <div class="modal">
+    <p id="confirmText"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="cNo">取消</button>
+      <button type="button" class="btn primary" id="cYes">确定</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>window.COC_NO_DEMO = true;</script>
+<script>/* 部落冲突 · 对战统计 核心逻辑（无任何外部依赖，可完全离线运行） */
+(function (root) {
+  'use strict';
+
+  var TYPES = [
+    { id: 'regular', name: '常规赛' },
+    { id: 'ranked', name: '排位赛' },
+    { id: 'war', name: '部落战' },
+    { id: 'league', name: '部落联赛' }
+  ];
+  var RANGES = [
+    { id: '100', name: '最近100场', n: 100 },
+    { id: '500', name: '最近500场', n: 500 },
+    { id: '2000', name: '最近2000场', n: 2000 },
+    { id: 'all', name: '全部', n: Infinity }
+  ];
+  var STORE_KEY = 'coc_battle_records_v1';
+
+  var TYPE_NAME = {};
+  TYPES.forEach(function (t) { TYPE_NAME[t.id] = t.name; });
+
+  function uid() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+
+  /* 校验并规整单条记录，无效返回 null。
+     摧毁率只可能是 0~100 的整数：带小数的按游戏显示方式向下取整（99.5 → 99）。 */
+  function normalize(r) {
+    if (!r || typeof r !== 'object') return null;
+    var stars = Math.round(Number(r.stars));
+    var pctNum = Number(r.pct);
+    if (!isFinite(stars) || stars < 0 || stars > 3) return null;
+    if (!isFinite(pctNum) || pctNum < 0 || pctNum > 100) return null;
+    if (!TYPE_NAME[r.type]) return null;
+    var ts = Number(r.ts);
+    if (!isFinite(ts) || ts <= 0) ts = Date.now();
+    return {
+      id: typeof r.id === 'string' && r.id ? r.id : uid(),
+      stars: stars,
+      pct: Math.floor(pctNum),
+      type: r.type,
+      ts: ts
+    };
+  }
+
+  function sortDesc(list) {
+    return list.sort(function (a, b) { return b.ts - a.ts; });
+  }
+
+  /* 99% 判定：游戏内 99.x% 均显示为 99% */
+  function is99(r) { return r.pct < 100 && Math.floor(r.pct) === 99; }
+
+  /* 统计计算：传入已按区间裁剪的记录列表 */
+  function calc(list) {
+    var n = list.length;
+    var z = {
+      n: n, stars: 0, pct: 0, avgStars: 0, avgPct: 0,
+      c3: 0, c2: 0, c1: 0, c0: 0,
+      r3: 0, r2: 0, r1: 0, r0: 0,
+      a99: 0, b99: 0, a99r: 0, b99r: 0
+    };
+    if (!n) return z;
+    for (var i = 0; i < n; i++) {
+      var r = list[i];
+      z.stars += r.stars;
+      z.pct += r.pct;
+      if (r.stars === 3) z.c3++;
+      else if (r.stars === 2) z.c2++;
+      else if (r.stars === 1) z.c1++;
+      else z.c0++;
+      if (is99(r)) {
+        if (r.stars === 1) z.a99++;
+        else if (r.stars === 2) z.b99++;
+      }
+    }
+    z.avgStars = z.stars / n;
+    z.avgPct = z.pct / n;
+    z.r3 = z.c3 / n;
+    z.r2 = z.c2 / n;
+    z.r1 = z.c1 / n;
+    z.r0 = z.c0 / n;
+    z.a99r = z.a99 / n;
+    z.b99r = z.b99 / n;
+    return z;
+  }
+
+  function sep(intStr) { return intStr.replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function fmtInt(v) { return sep(String(Math.round(v))); }
+  /* 保留 1 位小数（0.5% 这类输入不能被抹掉） */
+  function fmtNum(v) {
+    var parts = String(Math.round(v * 10) / 10).split('.');
+    return sep(parts[0]) + (parts[1] ? '.' + parts[1] : '');
+  }
+  function fmt2(v) { return v.toFixed(2); }
+  function fmtPct1(v) { return v.toFixed(1) + '%'; }
+  function fmtRate(v) { return (v * 100).toFixed(1) + '%'; }
+  function starText(n) {
+    var s = '';
+    for (var i = 0; i < 3; i++) s += i < n ? '★' : '☆';
+    return s;
+  }
+  /* 实心星与空心星分开着色，避免空心星在浅底上看不见 */
+  function starHtml(n) {
+    var on = '', off = '';
+    for (var i = 0; i < 3; i++) {
+      if (i < n) on += '★'; else off += '☆';
+    }
+    return '<span class="st-on">' + on + '</span>' +
+      (off ? '<span class="st-off">' + off + '</span>' : '');
+  }
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function fmtTime(ts) {
+    var d = new Date(ts);
+    return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  /* ================= 小工具：加速时间估算 =================
+     实验助手 / 建筑工人学徒的机制（两者同构，仅等级上限不同）：
+       · 辅助期 1 小时：期间自然进度照常走 1 倍速，工具再叠加「等级」倍速，合计 1 + 等级；
+       · 用完进入 23 小时冷却，**冷却结束可以再用**，所以长时间的研究能反复吃加速；
+       · 冷却期与等待期自然进度都照常推进（1 倍速）；
+       · 第一次使用前可能还要等当前这轮冷却走完（用户输入）。
+     因此每 24 小时一轮，一轮搞定 24 + 等级 小时的进度；每次使用固定省下「等级」小时。
+     例：13 小时研究 + 满级 12 级助手 → 1 小时内走完 13 小时，现实只花 1 小时。 */
+  var TOOLS = {
+    lab: { id: 'lab', name: '实验助手', unit: '研究', max: 12 },
+    app: { id: 'app', name: '建筑工人学徒', unit: '建造', max: 8 }
+  };
+  var ASSIST_H = 1;    /* 单次辅助时长 */
+  var COOLDOWN_H = 23; /* 每次用完的冷却 */
+
+  function hours(d, h, m) {
+    var v = (Number(d) || 0) * 24 + (Number(h) || 0) + (Number(m) || 0) / 60;
+    return isFinite(v) ? Math.max(0, v) : 0;
+  }
+
+  /* 入参与返回均以「小时」为单位 */
+  function boost(o) {
+    o = o || {};
+    var max = Number(o.max) > 0 ? Number(o.max) : 12;
+    var level = Math.round(Number(o.level));
+    if (!isFinite(level)) level = 0;
+    level = Math.max(0, Math.min(max, level));
+
+    var wait = Math.max(0, Number(o.wait) || 0);
+    var remain0 = Math.max(0, Number(o.remain) || 0);
+
+    var r = {
+      level: level, max: max, speed: level + 1, wait: wait, remain: remain0,
+      waitDo: 0,      /* 首次可用前等待（自然推进） */
+      assistTime: 0,  /* 辅助期累计时长（每次 ≤ 1 小时） */
+      assistDo: 0,    /* 辅助期内完成的进度量 */
+      natural: 0,     /* 其余自然推进的时长（冷却 + 收尾） */
+      uses: 0,        /* 用掉几次 */
+      total: 0, saved: 0,
+      state: 'ok' /* ok | idle | over | noboost */
+    };
+    if (remain0 <= 0) { r.state = 'idle'; return r; }
+
+    /* 先走完当前这轮冷却：这段时间里进度也在自然推进 */
+    var remain = remain0;
+    r.waitDo = Math.min(wait, remain);
+    remain -= r.waitDo;
+    if (remain <= 1e-9) {
+      r.total = remain0;
+      r.natural = r.waitDo;
+      r.state = 'over';
+      return r;
+    }
+    if (level <= 0) {
+      r.total = remain0;
+      r.natural = remain0;
+      r.state = 'noboost';
+      return r;
+    }
+
+    var t = r.waitDo;
+    var guard = 0;
+    while (remain > 1e-9 && guard++ < 200000) {
+      /* 一次辅助：最多覆盖 speed 小时，覆盖得住就在 1 小时内收工 */
+      var gain = Math.min(remain, r.speed);
+      var dur = gain / r.speed;
+      r.assistDo += gain;
+      r.assistTime += dur;
+      r.uses++;
+      t += dur;
+      remain -= gain;
+      if (remain <= 1e-9) break;
+
+      /* 冷却期自然推进；研究/建造可能就在冷却中完成 */
+      var cool = Math.min(COOLDOWN_H, remain);
+      t += cool;
+      remain -= cool;
+    }
+
+    r.total = t;
+    r.natural = Math.max(0, t - r.waitDo - r.assistTime);
+    r.saved = Math.max(0, remain0 - t);
+    return r;
+  }
+
+  /* 小时 → 「1 天 2 小时 30 分」；不足一分钟按分钟四舍五入 */
+  function fmtDur(h) {
+    var m = Math.round(Math.max(0, Number(h) || 0) * 60);
+    var d = Math.floor(m / 1440); m -= d * 1440;
+    var hh = Math.floor(m / 60); m -= hh * 60;
+    var out = [];
+    if (d) out.push(d + ' 天');
+    if (hh) out.push(hh + ' 小时');
+    if (m || !out.length) out.push(m + ' 分');
+    return out.join(' ');
+  }
+
+  function boostHtml(r, tool) {
+    var unit = tool.unit;
+    var name = tool.name;
+    if (r.state === 'idle') {
+      return '<p class="res-empty">填写剩余' + unit + '时间，立即算出所需现实时间。</p>';
+    }
+    var h = '<div class="res-main"><span class="res-label">所需现实时间</span>' +
+      '<b class="res-value">' + fmtDur(r.total) + '</b></div>';
+    if (r.state === 'noboost') {
+      return h + '<p class="res-note">等级为 0：没有加速，按 1 倍速自然' + unit + '，耗时即剩余时间。</p>';
+    }
+    if (r.state === 'over') {
+      return h + '<p class="res-note">冷却结束前' + unit + '已自然完成，用不上' + name +
+        '，耗时 = 剩余时间。</p>';
+    }
+    var w = function (v) { return r.total > 0 ? (v / r.total * 100).toFixed(3) + '%' : '0%'; };
+    h += '<div class="res-bar">' +
+      (r.waitDo > 0 ? '<i class="tb-wait" style="width:' + w(r.waitDo) + '"></i>' : '') +
+      (r.assistTime > 0 ? '<i class="tb-boost" style="width:' + w(r.assistTime) + '"></i>' : '') +
+      (r.natural > 0 ? '<i class="tb-tail" style="width:' + w(r.natural) + '"></i>' : '') +
+      '</div>';
+    h += '<div class="res-legend">' +
+      (r.waitDo > 0 ? '<span><i class="tb-wait"></i>等待 ' + fmtDur(r.waitDo) + '</span>' : '') +
+      '<span><i class="tb-boost"></i>' + name + ' ' + r.uses + ' 次 · ' + r.speed + ' 倍速</span>' +
+      (r.natural > 0 ? '<span><i class="tb-tail"></i>自然 ' + fmtDur(r.natural) + '</span>' : '') +
+      '</div>';
+    h += '<p class="res-note">比纯自然' + unit + '节省 <b>' + fmtDur(r.saved) + '</b>' +
+      (r.uses > 1 ? '（用了 ' + r.uses + ' 次）' : '') + '。</p>';
+    return h;
+  }
+
+  var METRICS = [
+    { k: 'n', label: '场次', fmt: fmtInt },
+    { k: 'stars', label: '星数', fmt: fmtInt },
+    { k: 'pct', label: '百分比', sub: '累计摧毁', fmt: fmtNum },
+    { k: 'avgStars', label: '场均星数', sub: '星数 ÷ 场次', fmt: fmt2 },
+    { k: 'avgPct', label: '场均百分比', sub: '百分比 ÷ 场次', fmt: fmtPct1 },
+    { k: 'r3', label: '三星率', fmt: fmtRate, tone: 'good' },
+    { k: 'r2', label: '两星率', fmt: fmtRate },
+    { k: 'r1', label: '一星率', fmt: fmtRate },
+    { k: 'r0', label: '黑三率', fmt: fmtRate, tone: 'bad' },
+    { k: 'a99', label: '一星99%次数', fmt: fmtInt, tone: 'warn' },
+    { k: 'b99', label: '两星99%次数', fmt: fmtInt, tone: 'warn' },
+    { k: 'a99r', label: '一星99%率', sub: '占该区间场次', fmt: fmtRate, tone: 'warn' },
+    { k: 'b99r', label: '两星99%率', sub: '占该区间场次', fmt: fmtRate, tone: 'warn' }
+  ];
+
+  function genDemo(n, baseTs) {
+    var out = [];
+    var now = baseTs || Date.now();
+    for (var i = 0; i < n; i++) {
+      var type = TYPES[Math.floor(Math.random() * TYPES.length)].id;
+      var roll = Math.random();
+      var stars, pct;
+      if (roll < 0.42) { stars = 3; pct = 100; }
+      else if (roll < 0.72) { stars = 2; pct = 60 + Math.floor(Math.random() * 39); }
+      else if (roll < 0.93) { stars = 1; pct = 30 + Math.floor(Math.random() * 69); }
+      else { stars = 0; pct = Math.floor(Math.random() * 40); }
+      if (stars === 2 && Math.random() < 0.14) pct = 99;
+      if (stars === 1 && Math.random() < 0.16) pct = 99;
+      out.push({ id: uid(), stars: stars, pct: pct, type: type, ts: now - (n - i) * 3 * 3600 * 1000 });
+    }
+    return out;
+  }
+
+  root.CocCore = {
+    TYPES: TYPES, RANGES: RANGES, METRICS: METRICS, STORE_KEY: STORE_KEY, TOOLS: TOOLS,
+    normalize: normalize, calc: calc, is99: is99, sortDesc: sortDesc,
+    genDemo: genDemo, starText: starText, starHtml: starHtml, fmtTime: fmtTime, uid: uid,
+    boost: boost, fmtDur: fmtDur, hours: hours, boostHtml: boostHtml
+  };
+
+  /* ================= 界面层 ================= */
+  function boot() {
+    var $ = function (s) { return document.querySelector(s); };
+    var state = { records: [], cat: 'all', range: 'all', showList: false };
+    var draftStars = 3;
+    var editId = null;
+    var editStars = 0;
+    var confirmYes = null;
+    var addCouple = null;
+    var editCouple = null;
+    var addGuard = null;
+    var editGuard = null;
+
+    function toast(msg) {
+      var t = $('#toast');
+      if (!t) return;
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(function () { t.classList.remove('show'); }, 2600);
+    }
+
+    function load() {
+      try {
+        var raw = localStorage.getItem(STORE_KEY);
+        if (!raw) return false;
+        var d = JSON.parse(raw);
+        var arr = Array.isArray(d) ? d : (d && Array.isArray(d.records) ? d.records : null);
+        if (!arr) return false;
+        state.records = sortDesc(arr.map(normalize).filter(Boolean));
+        return true;
+      } catch (e) { return false; }
+    }
+
+    function save() {
+      try {
+        localStorage.setItem(STORE_KEY, JSON.stringify({
+          app: 'coc-battle-stats', v: 1, updatedAt: Date.now(), records: state.records
+        }));
+        return true;
+      } catch (e) {
+        toast('保存失败：浏览器本地存储不可用');
+        return false;
+      }
+    }
+
+    /* ---------- 记录列表 显示/隐藏 ---------- */
+    var UI_KEY = 'coc_ui_list';
+    function loadUi() {
+      try { state.showList = localStorage.getItem(UI_KEY) === '1'; }
+      catch (e) { state.showList = false; }
+    }
+    function saveUi() {
+      try { localStorage.setItem(UI_KEY, state.showList ? '1' : '0'); } catch (e) {}
+    }
+    function applyList() {
+      var app = $('.app');
+      if (app) app.classList.toggle('list-hidden', !state.showList);
+      var btn = $('#btnList');
+      if (btn) {
+        btn.textContent = state.showList ? '隐藏记录' : '显示记录 · ' + state.records.length + ' 条';
+        btn.setAttribute('aria-pressed', state.showList ? 'true' : 'false');
+      }
+      var closeBtn = $('#btnListClose');
+      if (closeBtn) closeBtn.hidden = !state.showList;
+    }
+    function setList(v) {
+      state.showList = !!v;
+      saveUi();
+      applyList();
+    }
+
+    function cats() { return [{ id: 'all', name: '总场次' }].concat(TYPES); }
+    function countType(id) {
+      return state.records.filter(function (r) { return r.type === id; }).length;
+    }
+    function byCat() {
+      return state.cat === 'all'
+        ? state.records
+        : state.records.filter(function (r) { return r.type === state.cat; });
+    }
+    function rangeObj() {
+      for (var i = 0; i < RANGES.length; i++) if (RANGES[i].id === state.range) return RANGES[i];
+      return RANGES[3];
+    }
+    function scoped() {
+      var list = byCat();
+      var rg = rangeObj();
+      if (rg.n !== Infinity && list.length > rg.n) list = list.slice(0, rg.n);
+      return list;
+    }
+    function find(id) {
+      for (var i = 0; i < state.records.length; i++) if (state.records[i].id === id) return state.records[i];
+      return null;
+    }
+
+    /* ---------- 渲染 ---------- */
+    function renderNav() {
+      $('#catNav').innerHTML = cats().map(function (c) {
+        var cnt = c.id === 'all' ? state.records.length : countType(c.id);
+        return '<button type="button" class="tab' + (state.cat === c.id ? ' on' : '') + '" data-cat="' + c.id + '">' +
+          '<span class="tab-name">' + c.name + '</span><span class="tab-num">' + cnt + '</span></button>';
+      }).join('');
+      $('#rangeNav').innerHTML = RANGES.map(function (r) {
+        return '<button type="button" class="seg' + (state.range === r.id ? ' on' : '') + '" data-range="' + r.id + '">' +
+          r.name + '</button>';
+      }).join('');
+    }
+
+    function renderStats() {
+      var list = scoped();
+      var s = calc(list);
+      var catName = state.cat === 'all' ? '总场次' : TYPE_NAME[state.cat];
+      $('#statsTitle').textContent = catName + ' · ' + rangeObj().name;
+      $('#statsHint').textContent = s.n ? '样本 ' + s.n + ' 场' : '暂无数据';
+
+      var segs = [
+        { k: '三星', v: s.c3, cls: 'd3' },
+        { k: '两星', v: s.c2, cls: 'd2' },
+        { k: '一星', v: s.c1, cls: 'd1' },
+        { k: '黑三', v: s.c0, cls: 'd0' }
+      ];
+      if (!s.n) {
+        $('#distBar').innerHTML = '<div class="dist-empty">添加第一条记录后显示星数分布</div>';
+      } else {
+        $('#distBar').innerHTML =
+          '<div class="dist-bar">' + segs.map(function (g) {
+            return '<i class="' + g.cls + '" style="width:' + (g.v / s.n * 100).toFixed(3) + '%" title="' + g.k + ' ' + g.v + ' 场"></i>';
+          }).join('') + '</div>' +
+          '<div class="dist-legend">' + segs.map(function (g) {
+            return '<span class="lg ' + g.cls + '"><i></i>' + g.k + ' ' + g.v + ' 场 · ' + fmtRate(g.v / s.n) + '</span>';
+          }).join('') + '</div>';
+      }
+
+      $('#stats').innerHTML = METRICS.map(function (m) {
+        var val = s.n ? m.fmt(s[m.k]) : '—';
+        return '<div class="stat tone-' + (m.tone || 'n') + '">' +
+          '<div class="stat-label">' + m.label + '</div>' +
+          '<div class="stat-value">' + val + '</div>' +
+          (m.sub ? '<div class="stat-sub">' + m.sub + '</div>' : '') +
+          '</div>';
+      }).join('');
+    }
+
+    function renderRecords() {
+      var base = byCat();
+      var list = base.slice(0, 100);
+      var name = state.cat === 'all' ? '全部类型' : TYPE_NAME[state.cat];
+      $('#listHint').textContent = name + ' · 显示 ' + list.length + ' / ' + base.length + ' 条';
+      if (!list.length) {
+        $('#records').innerHTML = '<div class="empty">还没有记录。填写星数、摧毁百分比和类型后点击「添加」；' +
+          '也可以点右上角「导入」恢复之前导出的 JSON 备份。</div>';
+        return;
+      }
+      $('#records').innerHTML = list.map(function (r, i) {
+        return '<div class="rec" data-id="' + r.id + '">' +
+          '<span class="rec-idx">' + (i + 1) + '</span>' +
+          '<span class="rec-type t-' + r.type + '">' + TYPE_NAME[r.type] + '</span>' +
+          '<span class="rec-stars s' + r.stars + '">' + starHtml(r.stars) + '</span>' +
+          '<span class="rec-pct">' + fmtNum(r.pct) + '%</span>' +
+          '<span class="rec-time">' + fmtTime(r.ts) + '</span>' +
+          '<span class="rec-ops">' +
+          '<button type="button" class="mini" data-act="edit">修改</button>' +
+          '<button type="button" class="mini danger" data-act="del">删除</button>' +
+          '</span></div>';
+      }).join('');
+    }
+
+    function renderAll() { renderNav(); renderStats(); renderRecords(); applyList(); }
+
+    function starButtonsHtml(cur) {
+      return [3, 2, 1, 0].map(function (v) {
+        return '<button type="button" class="star-btn' + (v === cur ? ' on' : '') + '" data-v="' + v + '">' +
+          '<span class="st">' + starHtml(v) + '</span><span class="sn">' + v + ' 星</span></button>';
+      }).join('');
+    }
+
+    /* 被联动修改的控件闪一下，让用户知道它为什么变了 */
+    function flash(el) {
+      if (!el) return;
+      el.classList.remove('flash');
+      void el.offsetWidth;
+      el.classList.add('flash');
+    }
+
+    /* ---------- 星数 ↔ 摧毁百分比 联动 ----------
+       星数由「摧毁大本营 +1 星」「摧毁 50% +1 星」「100% 满三星」叠加而来，
+       所以两者互相约束，既有上限也有下限：
+
+         0 星 → 0 ≤ 百分比 < 50        填写 0      → 只能 0 星
+         1 星 → 0 <  百分比 < 100       填写 1~49   → 0 或 1 星
+         2 星 → 50 ≤ 百分比 < 100       填写 50~99  → 1 或 2 星
+         3 星 → 百分比 = 100            填写 100    → 只能 3 星
+
+       谁被操作谁说了算，只改另一个控件。
+       点击星数按钮后不重绘 DOM，焦点留在按钮上；填写时焦点留在输入框上。 */
+    function starFix(v, s) {
+      var lo, hi;
+      if (v >= 100) { lo = 3; hi = 3; }
+      else if (v >= 50) { lo = 1; hi = 2; }
+      else if (v > 0) { lo = 0; hi = 1; }
+      else { lo = 0; hi = 0; }
+      if (s < lo) return lo;
+      if (s > hi) return hi;
+      return null;
+    }
+
+    function pctFix(s, v) {
+      if (s === 3) return v === 100 ? null : 100;
+      if (s === 2) return v < 50 ? 50 : (v >= 100 ? 99 : null);
+      if (s === 1) return v <= 0 ? 1 : (v >= 100 ? 99 : null);
+      return v >= 50 ? 49 : null;
+    }
+
+    /* ---------- 摧毁率输入：只允许 0~100 的整数 ----------
+       禁止键入小数点/负号/科学计数法；粘贴时向下取整；超过 100 夹到 100。
+       非法输入一律还原为上一个合法值。 */
+    function intOnly(el) {
+      if (!el) return null;
+      var ok = function (v) { return /^\d{1,3}$/.test(v); };
+      var last = ok(el.value) ? el.value : '';
+
+      el.addEventListener('keydown', function (e) {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.key && e.key.length === 1 && !/^\d$/.test(e.key)) e.preventDefault();
+      });
+
+      el.addEventListener('paste', function (e) {
+        e.preventDefault();
+        var cd = e.clipboardData || window.clipboardData;
+        var n = parseFloat(cd ? cd.getData('text') : '');
+        if (isNaN(n)) return;
+        el.value = String(Math.min(100, Math.max(0, Math.floor(n))));
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+
+      el.addEventListener('input', function () {
+        var raw = el.value;
+        if (raw === '') { last = ''; return; }
+        if (!ok(raw)) { el.value = last; return; }
+        if (Number(raw) > 100) {
+          el.value = '100';
+          last = '100';
+          flash(el);
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          return;
+        }
+        last = raw;
+      });
+
+      return {
+        /* 外部程序化写入后同步「上一个合法值」 */
+        sync: function () { last = ok(el.value) ? el.value : ''; },
+        set: function (v) { el.value = String(v); last = el.value; }
+      };
+    }
+
+    function couple(starSel, pctSel, getStars, setStars, guard) {
+      var starEl = $(starSel), pctEl = $(pctSel);
+      if (!starEl || !pctEl) return null;
+
+      function mark() {
+        var cur = getStars(), hit = null;
+        Array.prototype.forEach.call(starEl.querySelectorAll('.star-btn'), function (b) {
+          var on = Number(b.getAttribute('data-v')) === cur;
+          b.classList.toggle('on', on);
+          if (on) hit = b;
+        });
+        return hit;
+      }
+
+      /* 正在填写百分比：只调星数，百分比本身不动 */
+      function fromPct() {
+        var raw = pctEl.value;
+        if (raw === '' || !isFinite(Number(raw))) return;
+        var v = Number(raw);
+        if (v < 0 || v > 100) return;
+        var next = starFix(v, getStars());
+        if (next !== null) { setStars(next); flash(mark()); }
+      }
+
+      /* 正在选择星数：只调百分比，星数本身不动 */
+      function fromStars() {
+        var s = getStars();
+        var raw = pctEl.value;
+        var has = raw !== '' && isFinite(Number(raw));
+        if (!has) {
+          if (s === 3) { write(100); }
+          return;
+        }
+        var next = pctFix(s, Number(raw));
+        if (next !== null && String(next) !== raw) write(next);
+      }
+
+      function write(v) {
+        if (guard) guard.set(v); else pctEl.value = v;
+        flash(pctEl);
+      }
+
+      starEl.addEventListener('click', function (e) {
+        var b = e.target.closest ? e.target.closest('.star-btn') : null;
+        if (!b) return;
+        setStars(Number(b.getAttribute('data-v')));
+        mark();
+        fromStars();
+      });
+      pctEl.addEventListener('input', fromPct);
+
+      return {
+        render: function () { starEl.innerHTML = starButtonsHtml(getStars()); mark(); },
+        mark: mark
+      };
+    }
+
+    function fillTypes(sel) {
+      var el = $(sel);
+      if (!el) return;
+      el.innerHTML = TYPES.map(function (t) {
+        return '<option value="' + t.id + '">' + t.name + '</option>';
+      }).join('');
+    }
+
+    /* ---------- 弹层 ---------- */
+    function ask(text, yes) {
+      $('#confirmText').textContent = text;
+      confirmYes = yes;
+      $('#confirm').hidden = false;
+    }
+    function closeAsk() { $('#confirm').hidden = true; confirmYes = null; }
+
+    function openEdit(id) {
+      var r = find(id);
+      if (!r) return;
+      editId = id;
+      editStars = r.stars;
+      $('#ePct').value = r.pct;
+      $('#eType').value = r.type;
+      if (editGuard) editGuard.sync();
+      if (editCouple) editCouple.render();
+      $('#dlg').hidden = false;
+    }
+    function closeEdit() { $('#dlg').hidden = true; editId = null; }
+
+    /* ---------- 操作 ---------- */
+    function addRecord(e) {
+      e.preventDefault();
+      var raw = $('#fPct').value;
+      if (!/^\d{1,3}$/.test(raw) || Number(raw) > 100) {
+        toast('摧毁百分比需为 0–100 的整数');
+        return;
+      }
+      var rec = normalize({ id: uid(), stars: draftStars, pct: Number(raw), type: $('#fType').value, ts: Date.now() });
+      if (!rec) { toast('数据无效，请检查填写内容'); return; }
+      state.records.unshift(rec);
+      save();
+      renderAll();
+      toast('已添加：' + TYPE_NAME[rec.type] + ' ' + starText(rec.stars) + ' ' + rec.pct + '%');
+    }
+
+    function saveEdit() {
+      var r = find(editId);
+      if (!r) { closeEdit(); return; }
+      var raw = $('#ePct').value;
+      if (!/^\d{1,3}$/.test(raw) || Number(raw) > 100) {
+        toast('摧毁百分比需为 0–100 的整数');
+        return;
+      }
+      r.stars = editStars;
+      r.pct = Number(raw);
+      r.type = $('#eType').value;
+      save();
+      closeEdit();
+      renderAll();
+      toast('已修改');
+    }
+
+    function del(id) {
+      var r = find(id);
+      if (!r) return;
+      ask('确认删除这条记录？ ' + TYPE_NAME[r.type] + ' ' + starText(r.stars) + ' ' + fmtNum(r.pct) + '%（' + fmtTime(r.ts) + '）', function () {
+        state.records = state.records.filter(function (x) { return x.id !== id; });
+        save();
+        renderAll();
+        toast('已删除 1 条');
+      });
+    }
+
+    function sig(r) { return r.type + '|' + r.stars + '|' + r.pct + '|' + r.ts; }
+
+    function onFile(file) {
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        try {
+          var d = JSON.parse(String(reader.result));
+          var arr = Array.isArray(d) ? d : (d && Array.isArray(d.records) ? d.records : null);
+          if (!arr) { toast('文件格式不正确：未找到 records 数组'); return; }
+          var incoming = arr.map(normalize).filter(Boolean);
+          /* 摧毁率只可能是整数：统计被向下取整的条数，导入后如实告知 */
+          var fixed = 0;
+          arr.forEach(function (raw) {
+            var n = normalize(raw);
+            if (n && Number(raw.pct) !== n.pct) fixed++;
+          });
+          var seen = {};
+          state.records.forEach(function (r) { seen[r.id] = true; seen[sig(r)] = true; });
+          var added = incoming.filter(function (r) {
+            if (seen[r.id] || seen[sig(r)]) return false;
+            seen[r.id] = true; seen[sig(r)] = true;
+            return true;
+          });
+          state.records = sortDesc(state.records.concat(added));
+          save();
+          renderAll();
+          toast('导入完成：读取 ' + incoming.length + ' 条，新增 ' + added.length + ' 条' +
+            (fixed ? '；其中 ' + fixed + ' 条小数百分比已取整' : ''));
+        } catch (err) {
+          toast('导入失败：JSON 解析错误');
+        }
+      };
+      reader.readAsText(file, 'utf-8');
+    }
+
+    function exportJson() {
+      var data = {
+        app: 'coc-battle-stats', v: 1,
+        exportedAt: new Date().toISOString(),
+        records: state.records
+      };
+      var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      var d = new Date();
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'coc-battle-stats-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      toast('已导出 ' + state.records.length + ' 条记录');
+    }
+
+    function clearAll() {
+      if (!state.records.length) { toast('当前没有数据'); return; }
+      ask('确认清空全部 ' + state.records.length + ' 条记录？此操作不可撤销，建议先导出备份。', function () {
+        state.records = [];
+        save();
+        renderAll();
+        toast('已清空');
+      });
+    }
+
+    function addDemo(n) {
+      var demo = genDemo(n);
+      state.records = sortDesc(state.records.concat(demo));
+      save();
+      renderAll();
+      toast('已载入 ' + n + ' 条演示数据');
+    }
+
+    /* ---------- 小工具：实验助手 / 建筑工人学徒 ----------
+       浮层挂在按钮下方，右对齐；每套工具各存一份输入，切换不互相覆盖。 */
+    var TOOL_KEY = 'coc_tool_state';
+    var toolId = 'lab';
+    var toolOpen = false;
+    var toolState = {
+      lab: { lv: 12, waitH: 0, waitM: 0, remD: 1, remH: 0 },
+      app: { lv: 8, waitH: 0, waitM: 0, remD: 1, remH: 0 }
+    };
+    var TOOL_FIELDS = ['tLevel', 'twH', 'twM', 'trD', 'trH'];
+    /* 冷却最长 23 小时，故只用「小时 + 分」，不设天 */
+    var TOOL_MAX = { tLevel: 12, twH: 23, twM: 59, trD: 365, trH: 23 };
+
+    function tEl(id) { return document.getElementById(id); }
+
+    function readTool() {
+      var v = function (id) {
+        var el = tEl(id);
+        var n = el ? parseInt(el.value, 10) : 0;
+        return isFinite(n) && n > 0 ? n : 0;
+      };
+      return {
+        lv: v('tLevel'), waitH: v('twH'), waitM: v('twM'),
+        remD: v('trD'), remH: v('trH')
+      };
+    }
+
+    function writeTool(s) {
+      var w = function (id, v) { var el = tEl(id); if (el) el.value = String(v == null ? 0 : v); };
+      w('tLevel', s.lv); w('twH', s.waitH); w('twM', s.waitM);
+      w('trD', s.remD); w('trH', s.remH);
+    }
+
+    function loadTools() {
+      try {
+        var d = JSON.parse(localStorage.getItem(TOOL_KEY) || 'null');
+        if (!d) return;
+        if (TOOLS[d.tool]) toolId = d.tool;
+        ['lab', 'app'].forEach(function (k) {
+          var s = d[k];
+          if (!s) return;
+          TOOL_FIELDS.forEach(function (f) {
+            var n = parseInt(s[f], 10);
+            if (isFinite(n) && n >= 0) toolState[k][f] = n;
+          });
+        });
+      } catch (e) {}
+    }
+
+    function saveTools() {
+      try {
+        localStorage.setItem(TOOL_KEY, JSON.stringify({
+          tool: toolId, lab: toolState.lab, app: toolState.app
+        }));
+      } catch (e) {}
+    }
+
+    /* 输入清洗：负数归零、超出上限夹住（天数上限只防手滑，不影响正常使用） */
+    function clampTool(id) {
+      var el = tEl(id);
+      if (!el) return;
+      var max = id === 'tLevel' ? TOOLS[toolId].max : TOOL_MAX[id];
+      if (el.value === '') return;
+      var n = parseInt(el.value, 10);
+      if (!isFinite(n)) return;
+      if (n < 0) { el.value = '0'; flash(el); return; }
+      if (n > max) { el.value = String(max); flash(el); }
+    }
+
+    function renderTool() {
+      var out = tEl('toolOut');
+      if (!out) return;
+      var st = TOOLS[toolId];
+      var s = readTool();
+      toolState[toolId] = s;
+      out.innerHTML = boostHtml(boost({
+        level: s.lv, max: st.max,
+        wait: hours(0, s.waitH, s.waitM),
+        remain: hours(s.remD, s.remH, 0)
+      }), st);
+    }
+
+    function applyTool() {
+      var tabs = tEl('toolTabs');
+      if (!tabs) return;
+      var st = TOOLS[toolId];
+      var note = tEl('toolNote');
+      if (note) {
+        note.innerHTML = '每用 1 小时后冷却 23 小时，冷却结束可再用；辅助期速度为 <b>等级 + 1</b>，' +
+          '冷却期' + st.unit + '照常推进。最高 ' + st.max + ' 级。';
+      }
+      var hint = tEl('tLevelHint');
+      if (hint) hint.textContent = '/ ' + st.max + ' 级';
+      var lv = tEl('tLevel');
+      if (lv) lv.setAttribute('max', String(st.max));
+      var remLabel = tEl('tRemLabel');
+      if (remLabel) remLabel.textContent = '剩余' + st.unit + '时间';
+      Array.prototype.forEach.call(tabs.querySelectorAll('.seg'), function (b) {
+        var on = b.getAttribute('data-tool') === toolId;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      writeTool(toolState[toolId]);
+      renderTool();
+    }
+
+    /* 浮层定位：按钮下方右对齐，越界时回夹到视口内 */
+    function placeTool() {
+      var pop = tEl('toolPop');
+      var btn = tEl('btnTools');
+      if (!pop || !btn || pop.hidden) return;
+      var vw = document.documentElement.clientWidth;
+      var vh = document.documentElement.clientHeight;
+      var w = Math.min(372, vw - 24);
+      pop.style.width = w + 'px';
+      var r = btn.getBoundingClientRect();
+      var left = Math.min(Math.max(12, r.right - w), Math.max(12, vw - w - 12));
+      var top = r.bottom + 8;
+      pop.style.left = left + 'px';
+      pop.style.top = top + 'px';
+      var h = pop.offsetHeight;
+      if (top + h > vh - 12) pop.style.top = Math.max(12, vh - h - 12) + 'px';
+    }
+
+    function setToolPanel(open) {
+      var pop = tEl('toolPop');
+      var btn = tEl('btnTools');
+      if (!pop) return;
+      toolOpen = !!open;
+      pop.hidden = !toolOpen;
+      if (btn) btn.setAttribute('aria-expanded', toolOpen ? 'true' : 'false');
+      if (toolOpen) { renderTool(); placeTool(); }
+    }
+
+    /* ---------- 事件绑定 ---------- */
+    function on(sel, evt, fn) {
+      var el = $(sel);
+      if (el) el.addEventListener(evt, fn);
+      return el;
+    }
+
+    function bind() {
+      fillTypes('#fType');
+      fillTypes('#eType');
+      /* 先挂整数守卫，再挂联动，保证联动读到的是已清洗的值 */
+      addGuard = intOnly($('#fPct'));
+      editGuard = intOnly($('#ePct'));
+      addCouple = couple('#starPick', '#fPct',
+        function () { return draftStars; },
+        function (v) { draftStars = v; }, addGuard);
+      editCouple = couple('#eStarPick', '#ePct',
+        function () { return editStars; },
+        function (v) { editStars = v; }, editGuard);
+      if (addCouple) addCouple.render();
+
+      on('#catNav', 'click', function (e) {
+        var b = e.target.closest ? e.target.closest('.tab') : null;
+        if (!b) return;
+        state.cat = b.getAttribute('data-cat');
+        renderAll();
+      });
+      on('#rangeNav', 'click', function (e) {
+        var b = e.target.closest ? e.target.closest('.seg') : null;
+        if (!b) return;
+        state.range = b.getAttribute('data-range');
+        renderAll();
+      });
+      on('#form', 'submit', addRecord);
+      on('#records', 'click', function (e) {
+        var b = e.target.closest ? e.target.closest('.mini') : null;
+        if (!b) return;
+        var row = b.closest('.rec');
+        if (!row) return;
+        var id = row.getAttribute('data-id');
+        if (b.getAttribute('data-act') === 'edit') openEdit(id);
+        else del(id);
+      });
+
+      on('#btnImport', 'click', function () { $('#fileInput').click(); });
+      on('#fileInput', 'change', function () {
+        onFile(this.files && this.files[0]);
+        this.value = '';
+      });
+      on('#btnExport', 'click', exportJson);
+      on('#btnClear', 'click', clearAll);
+      on('#btnDemo', 'click', function () { addDemo(40); });
+      on('#btnList', 'click', function () { setList(!state.showList); });
+      on('#btnListClose', 'click', function () { setList(false); });
+
+      on('#eCancel', 'click', closeEdit);
+      on('#eSave', 'click', saveEdit);
+      on('#cNo', 'click', closeAsk);
+      on('#cYes', 'click', function () {
+        var f = confirmYes;
+        closeAsk();
+        if (f) f();
+      });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') { closeEdit(); closeAsk(); setToolPanel(false); }
+      });
+
+      /* ---- 小工具 ---- */
+      on('#btnTools', 'click', function (e) {
+        if (e.stopPropagation) e.stopPropagation();
+        setToolPanel(!toolOpen);
+      });
+      on('#toolClose', 'click', function () { setToolPanel(false); });
+      on('#toolTabs', 'click', function (e) {
+        var b = e.target.closest ? e.target.closest('.seg') : null;
+        if (!b) return;
+        var next = b.getAttribute('data-tool');
+        if (!next || !TOOLS[next] || next === toolId) return;
+        toolState[toolId] = readTool();
+        toolId = next;
+        saveTools();
+        applyTool();
+        placeTool();
+      });
+      TOOL_FIELDS.forEach(function (id) {
+        var el = tEl(id);
+        if (!el) return;
+        el.addEventListener('input', function () {
+          clampTool(id);
+          renderTool();
+          saveTools();
+        });
+      });
+      document.addEventListener('click', function (e) {
+        if (!toolOpen) return;
+        var pop = tEl('toolPop');
+        var btn = tEl('btnTools');
+        if (pop && pop.contains(e.target)) return;
+        if (btn && btn.contains(e.target)) return;
+        setToolPanel(false);
+      });
+      window.addEventListener('scroll', function () { if (toolOpen) placeTool(); }, true);
+      window.addEventListener('resize', function () { if (toolOpen) placeTool(); });
+    }
+
+    /* 识别「从未改动过的演示数据」：60 条、时间戳严格间隔 3 小时。
+       只在完全吻合时清理，避免误删用户自己录入的数据。 */
+    function looksLikeDemo(list) {
+      if (list.length !== 60) return false;
+      for (var i = 1; i < list.length; i++) {
+        if (list[i - 1].ts - list[i].ts !== 3 * 3600 * 1000) return false;
+      }
+      return true;
+    }
+
+    bind();
+    loadUi();
+    loadTools();
+    if (tEl('toolPop')) applyTool();
+    var had = load();
+    if (root.COC_NO_DEMO) {
+      /* 正式版：不自动生成演示数据，并清掉历史遗留的演示数据 */
+      if (had && looksLikeDemo(state.records)) {
+        state.records = [];
+        save();
+        setTimeout(function () { toast('已清除演示数据'); }, 300);
+      }
+    } else if (!had || !state.records.length) {
+      state.records = sortDesc(genDemo(60));
+      save();
+      setTimeout(function () { toast('已载入 60 条演示数据，可随时清空'); }, 300);
+    }
+    renderAll();
+  }
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+    else boot();
+  }
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+</body>
+</html>
